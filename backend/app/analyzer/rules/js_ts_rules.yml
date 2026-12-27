@@ -1,0 +1,46 @@
+rules:
+  - id: js-ts-eval-usage
+    patterns:
+      - pattern: eval(...)
+    message: "Avoid using eval() with dynamic input as it enables arbitrary code execution."
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: js-ts-child-process-exec
+    patterns:
+      - pattern: child_process.exec(...)
+    message: "Avoid child_process.exec() with unsanitized input; prefer execFile() with argument arrays."
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: js-ts-innerhtml-xss
+    patterns:
+      - pattern: $EL.innerHTML = $VAL
+    message: "Assigning untrusted content to innerHTML can lead to Cross-Site Scripting (XSS)."
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+
+  - id: js-ts-sql-template-interpolation
+    patterns:
+      - pattern-regex: "(?i)(SELECT|INSERT|UPDATE|DELETE)\\s+.*\\$\\{[^}]+\\}"
+    message: "Potential SQL injection via string interpolation; use parameterized queries."
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: js-ts-empty-catch
+    patterns:
+      - pattern: |
+          try { ... } catch ($ERR) {}
+    message: "Empty catch block silently swallows errors and hides failures."
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: bug

@@ -1,0 +1,70 @@
+rules:
+  # React.js / JSX / TSX
+  - id: react-dangerously-set-innerhtml
+    pattern-regex: "dangerouslySetInnerHTML\\s*=\\s*\\{"
+    message: "Avoid dangerouslySetInnerHTML with unsanitized input; it exposes React components to XSS."
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+
+  # Python
+  - id: python-eval-exec
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    message: "Avoid eval() or exec() in Python as it executes arbitrary code."
+    languages: [python]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: python-subprocess-shell-true
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+    message: "Avoid subprocess(..., shell=True) with dynamic input; it can lead to command injection."
+    languages: [python]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: python-pickle-loads
+    pattern: pickle.loads(...)
+    message: "Deserializing untrusted data with pickle.loads() can lead to remote code execution."
+    languages: [python]
+    severity: ERROR
+    metadata:
+      category: security
+
+  # Java
+  - id: java-runtime-exec
+    pattern: Runtime.getRuntime().exec(...)
+    message: "Avoid Runtime.getRuntime().exec() with unsanitized input; prefer ProcessBuilder with explicit args."
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: java-sql-concatenation
+    pattern-regex: "(?i)(executeQuery|executeUpdate|createStatement)\\s*\\([^)]*\\+"
+    message: "Potential SQL injection via string concatenation; use PreparedStatement with bind parameters."
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+
+  # HTML
+  - id: html-javascript-href
+    pattern-regex: "(?i)href\\s*=\\s*[\"']javascript:"
+    message: "Avoid javascript: URLs in href attributes; they pose an XSS risk."
+    languages: [html]
+    severity: ERROR
+    metadata:
+      category: security
+
+  - id: html-target-blank-noopener
+    pattern-regex: "(?i)<a\\b[^>]*target\\s*=\\s*[\"']_blank[\"'](?![^>]*rel\\s*=\\s*[\"'][^\"']*noopener)[^>]*>"
+    message: "Links with target=\"_blank\" should include rel=\"noopener noreferrer\" to prevent tabnabbing."
+    languages: [html]
+    severity: WARNING
+    metadata:
+      category: security

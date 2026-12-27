@@ -1,0 +1,133 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { FolderGit2, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, ErrorBanner, Skeleton } from "@/components/ui/state-views";
+import { useRepositories } from "@/hooks/use-repositories";
+
+export default function RepositoriesPage() {
+  const {
+    repositories,
+    loading,
+    error,
+    refresh,
+    connectRepository,
+    removeRepository,
+  } = useRepositories();
+
+  const [fullName, setFullName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim()) {
+      return;
+    }
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await connectRepository(fullName.trim());
+      setFullName("");
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Failed to connect repository"
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Repositories</h1>
+        <p className="text-sm text-zinc-400">
+          Connect GitHub repositories to monitor Pull Requests automatically.
+        </p>
+      </div>
+
+      {/* Form tambah repository */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Connect Repository</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleConnect} className="flex flex-col gap-3 sm:flex-row">
+            <input
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="owner/repository (e.g. developer01/payment-api)"
+              aria-label="Repository full name"
+              className="flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+            />
+            <Button type="submit" disabled={submitting || !fullName.trim()}>
+              <Plus className="h-4 w-4" />
+              <span>{submitting ? "Connecting..." : "Connect"}</span>
+            </Button>
+          </form>
+          {formError ? (
+            <p className="mt-2 text-xs text-red-400">{formError}</p>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {error ? <ErrorBanner message={error} onRetry={refresh} /> : null}
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-20 w-full" />
+        </div>
+      ) : repositories.length === 0 ? (
+        <EmptyState
+          title="No connected repositories"
+          description="Add a GitHub repository in owner/repo format above to start monitoring Pull Requests."
+        />
+      ) : (
+        <div className="space-y-3">
+          {repositories.map((repo) => (
+            <Card key={repo.id}>
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <div className="flex items-center gap-3">
+                  <FolderGit2 className="h-5 w-5 text-emerald-400" />
+                  <div>
+                    <Link
+                      href={`/dashboard/pull-requests?repositoryId=${repo.id}`}
+                      className="text-sm font-semibold text-zinc-100 hover:text-emerald-400"
+                    >
+                      {repo.full_name}
+                    </Link>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Branch: {repo.default_branch} ·{" "}
+                      {repo.private ? "Private" : "Public"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Badge tone={repo.is_active ? "success" : "neutral"}>
+                    {repo.is_active ? "Connected" : "Inactive"}
+                  </Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void removeRepository(repo.id)}
+                    aria-label={`Disconnect ${repo.full_name}`}
+                  >
+                    <Trash2 className="h-4 w-4 text-zinc-400 hover:text-red-400" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
