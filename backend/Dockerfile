@@ -25,6 +25,6 @@ RUN useradd --create-home --shell /bin/bash appuser \
     && chown -R appuser:appuser /app
 USER appuser
 
-EXPOSE 8000
+EXPOSE 7860 8000
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "alembic upgrade head && arq app.workers.settings.WorkerSettings & uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
