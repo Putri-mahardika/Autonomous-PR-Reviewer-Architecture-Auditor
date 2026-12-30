@@ -16,8 +16,8 @@ jobs:
       - name: Build and verify backend
         run: |
           set -eu
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/putri-pr-reviewer:$GITHUB_SHA"
-          docker build --platform linux/amd64 -t "$image" backend
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-backend:$GITHUB_SHA"
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --platform linux/amd64 -t "$image" backend
           docker run --rm "$image" bash -ec '
             test ! -e .env
             test -s app/analyzer/rules/js_ts_rules.yml
@@ -33,4 +33,4 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
-          echo "Backend image: `$IMAGE`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Backend image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
