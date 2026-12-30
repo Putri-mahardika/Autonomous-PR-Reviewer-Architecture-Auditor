@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -24,10 +25,16 @@ export function Sidebar() {
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-zinc-800 bg-zinc-950 md:w-60 md:border-b-0 md:border-r">
-      <div className="flex h-14 items-center gap-2 border-b border-zinc-800 px-5">
-        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+      <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-5">
+        <Image
+          src="/logo-icon.png"
+          alt="AutoPR"
+          width={28}
+          height={28}
+          className="h-7 w-7 rounded-md border border-zinc-700/70 object-cover"
+        />
         <Link href="/dashboard" className="text-sm font-semibold tracking-tight text-zinc-100">
-          PR Reviewer
+          AutoPR
         </Link>
       </div>
 
