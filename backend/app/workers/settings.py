@@ -62,6 +62,7 @@ class WorkerSettings:
     on_startup = on_startup
     on_shutdown = on_shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().REDIS_URL)
-    max_jobs = 10
+    max_jobs = 1
+    poll_delay = 15  # Kurangi polling Redis saat antrean kosong
     job_timeout = 300  # Batas waktu maksimal satu job analisis (5 menit)
     max_tries = 3      # Retry terbatas untuk kegagalan sementara pada worker

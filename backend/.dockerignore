@@ -1,0 +1,14 @@
+**
+!pyproject.toml
+!app/
+!app/**/*.py
+!app/analyzer/rules/*.yml
+!alembic/
+!alembic/**/*.py
+!alembic/script.py.mako
+!alembic.ini
+!start.sh
+**/.env*
+**/*.pem
+**/*.key
+**/__pycache__/

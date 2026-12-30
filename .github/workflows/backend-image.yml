@@ -1,0 +1,36 @@
+name: Build backend image
+on:
+  workflow_dispatch:
+  push:
+    branches: [deploy/backend-image]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify backend
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/putri-pr-reviewer:$GITHUB_SHA"
+          docker build --platform linux/amd64 -t "$image" backend
+          docker run --rm "$image" bash -ec '
+            test ! -e .env
+            test -s app/analyzer/rules/js_ts_rules.yml
+            test -s app/analyzer/rules/multi_lang_rules.yml
+            bash -n start.sh
+            python -c "from app.workers.settings import WorkerSettings; import app.main"
+            alembic heads
+          '
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Push to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          echo "Backend image: `$IMAGE`" >> "$GITHUB_STEP_SUMMARY"

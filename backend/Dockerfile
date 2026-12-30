@@ -18,7 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml ./
 RUN pip install --upgrade pip && pip install --prefer-binary -e . semgrep ruff
 
-COPY . .
+COPY app/ app/
+COPY alembic/ alembic/
+COPY alembic.ini start.sh ./
 
 # Jalankan sebagai non-root user untuk keamanan container production
 RUN useradd --create-home --shell /bin/bash appuser \
@@ -27,4 +29,4 @@ USER appuser
 
 EXPOSE 7860 8000
 
-CMD ["sh", "-c", "alembic upgrade head && arq app.workers.settings.WorkerSettings & uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
+CMD ["bash", "start.sh"]
