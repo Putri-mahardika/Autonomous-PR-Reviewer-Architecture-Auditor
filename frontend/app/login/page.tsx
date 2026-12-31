@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+import { InstallApp } from "@/components/install-app";
 import { useState } from "react";
 import { Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +33,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
       <Card className="w-full max-w-md">
         <CardHeader>
+          <Image src="/pr-192.png" width={80} height={80} alt="" className="mb-5" />
           <CardTitle className="text-xl">Sign in to PR Reviewer</CardTitle>
           <p className="mt-1 text-xs text-zinc-400">
             Authentication is handled securely by the FastAPI backend via GitHub OAuth.
@@ -47,6 +50,7 @@ export default function LoginPage() {
             <Github className="h-4 w-4" />
             <span>{loading ? "Redirecting to GitHub..." : "Continue with GitHub"}</span>
           </Button>
+          <InstallApp />
         </CardContent>
       </Card>
     </main>
