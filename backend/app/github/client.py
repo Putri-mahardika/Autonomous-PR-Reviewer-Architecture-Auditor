@@ -77,6 +77,7 @@ class GitHubClient:
         accept: str = "application/vnd.github+json",
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
+        retry: bool = True,
     ) -> httpx.Response:
         """Menjalankan request HTTP ke GitHub API dengan retry backoff untuk error sementara."""
         url = f"{self.base_url}{path if path.startswith('/') else f'/{path}'}"
@@ -87,7 +88,8 @@ class GitHubClient:
             transport=self._transport,
         ) as client:
             last_exc: Exception | None = None
-            for attempt in range(1, self.max_retries + 1):
+            attempts = self.max_retries if retry else 1
+            for attempt in range(1, attempts + 1):
                 try:
                     response = await client.request(
                         method=method,
@@ -98,7 +100,7 @@ class GitHubClient:
                     )
                 except (httpx.TimeoutException, httpx.NetworkError) as exc:
                     last_exc = exc
-                    if attempt == self.max_retries:
+                    if attempt == attempts:
                         break
                     await asyncio.sleep(2 ** (attempt - 1))
                     continue
@@ -109,7 +111,7 @@ class GitHubClient:
 
                 # Retry terbatas hanya untuk error server sementara (5xx)
                 if 500 <= response.status_code < 600:
-                    if attempt < self.max_retries:
+                    if attempt < attempts:
                         logger.warning(
                             "GitHub API %s returned %s (attempt %s/%s)",
                             path,
@@ -232,3 +234,32 @@ class GitHubClient:
             json_body=payload,
         )
         return response.json()
+
+    async def publish_pass_once(
+        self, owner: str, repo: str, number: int, sha: str, body: str
+    ) -> bool:
+        """Check GitHub before posting, including after a lost POST response."""
+        path = f"/repos/{owner}/{repo}/pulls/{number}/reviews"
+        marker = f"<!-- pr-reviewer:passed:{sha} -->"
+        page = 1
+        while True:
+            response = await self._request("GET", path, params={"page": page, "per_page": 100})
+            if any(
+                item.get("commit_id") == sha and marker in (item.get("body") or "")
+                for item in response.json()
+            ):
+                return False
+            if "next" not in response.links:
+                break
+            page += 1
+
+        latest = await self.get_pull_request(owner, repo, number)
+        if latest.get("state") != "open" or (latest.get("head") or {}).get("sha") != sha:
+            return False
+        await self._request(
+            "POST",
+            path,
+            json_body={"event": "COMMENT", "commit_id": sha, "body": f"{body}\n\n{marker}"},
+            retry=False,
+        )
+        return True

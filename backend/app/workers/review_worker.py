@@ -16,6 +16,7 @@ from app.core.security import decrypt_token
 from app.database.session import AsyncSessionLocal
 from app.github.app_auth import get_installation_access_token, is_github_app_configured
 from app.github.client import GitHubClient
+from app.github.pass_review import complete_context, publish_pass_if_resolved
 from app.github.review_publisher import publish_validated_findings
 from app.models.enums import ReviewStatus, ValidationStatus
 from app.models.finding import Finding
@@ -253,6 +254,19 @@ async def process_review_job(
                     pull_number=pr.github_pr_number,
                     commit_sha=head_sha,
                     findings=valid_db_findings,
+                )
+
+            elif (
+                not stored_findings
+                and not all_to_store
+                and not validation_report.rejected_findings
+                and "findings" in ai_result.model_fields_set
+                and complete_context(context, live_pr.get("changed_files"))
+            ):
+                await _set_review_status(review, ReviewStatus.PUBLISHING)
+                await db.commit()
+                await publish_pass_if_resolved(
+                    db, gh_client, review, owner, repo_name, pr.github_pr_number
                 )
 
             # 4. COMPLETED
