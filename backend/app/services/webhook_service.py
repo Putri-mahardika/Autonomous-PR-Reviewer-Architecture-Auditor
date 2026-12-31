@@ -28,11 +28,10 @@ async def _find_connected_repository(
     """Mencari repository terhubung menggunakan github_repo_id (fallback: full_name)."""
     if github_repo_id is not None:
         result = await db.execute(
-            select(Repository).where(Repository.github_repo_id == github_repo_id)
+            select(Repository).where(Repository.github_repo_id == github_repo_id).with_for_update()
         )
         repo = result.scalar_one_or_none()
-        if repo is not None:
-            return repo
+        return repo
     if full_name:
         result = await db.execute(
             select(Repository).where(Repository.full_name == full_name)
@@ -65,7 +64,8 @@ async def handle_github_webhook(
     if event_type in ("installation", "installation_repositories"):
         inst_id = (payload.get("installation") or {}).get("id")
         if inst_id is not None:
-            repos = payload.get("repositories") or payload.get("repositories_added") or []
+            repos = (payload.get("repositories") or payload.get("repositories_added")
+                     or payload.get("repositories_removed") or [])
             for item in repos:
                 repo_id_val = item.get("id")
                 if repo_id_val is None:
@@ -75,11 +75,12 @@ async def handle_github_webhook(
                 )
                 if existing_repo is not None:
                     is_removed = (
-                        action == "deleted"
+                        action in ("deleted", "suspend")
                         or (event_type == "installation_repositories" and action == "removed")
                     )
                     if is_removed:
                         existing_repo.github_installation_id = None
+                        existing_repo.webhook_configured = False
                     else:
                         existing_repo.github_installation_id = int(inst_id)
             await db.commit()
@@ -150,6 +151,7 @@ async def handle_github_webhook(
             message="Repository is not connected or inactive",
         )
 
+    repository.webhook_configured = True
     # Simpan installation ID jika webhook dikirim dari GitHub App
     installation_id = (payload.get("installation") or {}).get("id")
     if installation_id is not None and repository.github_installation_id != int(installation_id):

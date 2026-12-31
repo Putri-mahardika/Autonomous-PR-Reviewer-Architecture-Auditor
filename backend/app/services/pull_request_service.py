@@ -45,12 +45,12 @@ async def list_repository_pull_requests(
     await ensure_user_has_repo_access(db, user_id, repository_id)
 
     base_query = select(PullRequest).where(PullRequest.repository_id == repository_id)
-    total = (
-        await db.execute(select(func.count()).select_from(base_query.subquery()))
-    ).scalar_one()
+    total = (await db.execute(select(func.count()).select_from(base_query.subquery()))).scalar_one()
 
     result = await db.execute(
-        base_query.order_by(PullRequest.updated_at.desc()).limit(limit).offset(offset)
+        base_query.order_by(PullRequest.updated_at.desc(), PullRequest.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return list(result.scalars().all()), int(total)
 
@@ -67,9 +67,7 @@ async def list_pull_request_reviews(
     await ensure_user_has_pr_access(db, user_id, pr_id)
 
     base_query = select(Review).where(Review.pull_request_id == pr_id)
-    total = (
-        await db.execute(select(func.count()).select_from(base_query.subquery()))
-    ).scalar_one()
+    total = (await db.execute(select(func.count()).select_from(base_query.subquery()))).scalar_one()
 
     result = await db.execute(
         base_query.order_by(Review.created_at.desc()).limit(limit).offset(offset)

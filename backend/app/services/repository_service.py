@@ -1,14 +1,17 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+import httpx
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, ForbiddenError, NotFoundError
 from app.core.security import decrypt_token
 from app.github.app_auth import get_repo_installation_id, is_github_app_configured
 from app.github.client import GitHubClient
 from app.models.enums import AccessRole
+from app.models.pull_request import PullRequest
 from app.models.repository import Repository
 from app.models.repository_access import RepositoryAccess
 from app.models.user import User
@@ -20,7 +23,7 @@ def _resolve_github_token_for_user(user: User) -> str:
     if user.encrypted_github_token:
         return decrypt_token(user.encrypted_github_token)
     settings = get_settings()
-    if settings.GITHUB_PAT:
+    if settings.ENVIRONMENT == "development" and settings.GITHUB_PAT:
         return settings.GITHUB_PAT
     raise BadRequestError(
         message="GitHub account is not connected with an access token",
@@ -64,14 +67,88 @@ async def list_user_repositories(
         .join(RepositoryAccess, RepositoryAccess.repository_id == Repository.id)
         .where(RepositoryAccess.user_id == user_id)
     )
-    total = (
-        await db.execute(select(func.count()).select_from(base_query.subquery()))
-    ).scalar_one()
+    total = (await db.execute(select(func.count()).select_from(base_query.subquery()))).scalar_one()
 
     result = await db.execute(
         base_query.order_by(Repository.created_at.desc()).limit(limit).offset(offset)
     )
     return list(result.scalars().all()), int(total)
+
+
+def require_manager(user: User, metadata: dict) -> None:
+    # Public read access alone must never grant dashboard ownership.
+    if (metadata.get("owner") or {}).get("id") == user.github_user_id:
+        return
+    if not (metadata.get("permissions") or {}).get("admin"):
+        raise ForbiddenError("Only repository owners or admins can connect and sync.")
+
+
+async def installation_for(full_name: str) -> int | None:
+    if not is_github_app_configured():
+        return None
+    try:
+        owner, name = full_name.split("/", 1)
+        return await get_repo_installation_id(owner, name)
+    except (httpx.HTTPError, NotFoundError) as exc:
+        raise AppError("GitHub could not verify installation. Retry sync.", 502) from exc
+
+
+async def import_open_pulls(db: AsyncSession, repo: Repository, client: GitHubClient) -> None:
+    owner, name = repo.full_name.split("/", 1)
+    # Preserve newer webhook writes if a push arrives during pagination.
+    started = await db.scalar(select(func.clock_timestamp()))
+    pulls = await client.list_open_pulls(owner, name)
+    # Serialize writes with webhook processing after fetching remote pages.
+    await db.scalar(select(Repository.id).where(Repository.id == repo.id).with_for_update())
+    rows = [
+        dict(
+            repository_id=repo.id,
+            github_pr_number=pr["number"],
+            title=pr["title"][:500],
+            author=(pr.get("user") or {}).get("login") or "unknown",
+            base_branch=pr["base"]["ref"],
+            head_branch=pr["head"]["ref"],
+            head_sha=pr["head"]["sha"],
+            state="open",
+        )
+        for pr in {item["number"]: item for item in pulls}.values()
+    ]
+    for offset in range(0, len(rows), 100):
+        stmt = insert(PullRequest).values(rows[offset : offset + 100])
+        keys = ("title", "author", "base_branch", "head_branch", "head_sha", "state")
+        changed = {key: stmt.excluded[key] for key in keys}
+        await db.execute(
+            stmt.on_conflict_do_update(
+                constraint="uq_pull_requests_repo_pr_number",
+                set_={**changed, "updated_at": func.clock_timestamp()},
+                where=(PullRequest.updated_at <= started)
+                & or_(
+                    *(
+                        getattr(PullRequest, key).is_distinct_from(value)
+                        for key, value in changed.items()
+                    )
+                ),
+            )
+        )
+
+
+async def sync_repository(db: AsyncSession, user: User, repository_id: UUID) -> Repository:
+    repo = await ensure_user_has_repo_access(db, user.id, repository_id)
+    client = GitHubClient(token=_resolve_github_token_for_user(user))
+    owner, name = repo.full_name.split("/", 1)
+    metadata = await client.get_repository(owner, name)
+    require_manager(user, metadata)
+    if metadata["id"] != repo.github_repo_id:
+        raise ForbiddenError("Repository identity changed. Reconnect the repository.")
+    installation = await installation_for(repo.full_name)
+    if installation != repo.github_installation_id:
+        repo.webhook_configured = False
+        repo.github_installation_id = installation
+    if installation:
+        await import_open_pulls(db, repo, client)
+    await db.commit()
+    await db.refresh(repo)
+    return repo
 
 
 async def connect_repository(
@@ -90,16 +167,10 @@ async def connect_repository(
     default_branch = str(repo_data.get("default_branch") or "main")
     is_private = bool(repo_data.get("private", False))
 
-    installation_id: int | None = None
-    if is_github_app_configured():
-        try:
-            installation_id = await get_repo_installation_id(owner, repo_name)
-        except Exception:
-            installation_id = None
+    require_manager(user, repo_data)
+    installation_id = await installation_for(full_name)
 
-    result = await db.execute(
-        select(Repository).where(Repository.github_repo_id == github_repo_id)
-    )
+    result = await db.execute(select(Repository).where(Repository.github_repo_id == github_repo_id))
     repository = result.scalar_one_or_none()
 
     if repository is None:
@@ -118,7 +189,8 @@ async def connect_repository(
         repository.default_branch = default_branch
         repository.private = is_private
         repository.is_active = True
-        if installation_id is not None:
+        if installation_id != repository.github_installation_id:
+            repository.webhook_configured = False
             repository.github_installation_id = installation_id
 
     access_result = await db.execute(
@@ -136,6 +208,8 @@ async def connect_repository(
             )
         )
 
+    if installation_id:
+        await import_open_pulls(db, repository, gh_client)
     await db.commit()
     await db.refresh(repository)
     return repository

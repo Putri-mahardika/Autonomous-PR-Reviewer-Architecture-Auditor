@@ -15,10 +15,11 @@
 
 ## Review workflow
 
-1. **Connect a repository.** Sign in with GitHub, grant the GitHub App access to a test repository, then enter `owner/repo` under **Repositories** and select **Connect**.
-2. **Open a pull request.** The worker examines the diff, changed symbols and imports. It combines static checks with Gemini analysis to flag potential bugs, security risks and architectural issues.
-3. **Inspect the evidence.** Validated findings appear on the relevant lines in GitHub. Open the review in the dashboard to inspect the diff, severity and commit history.
-4. **Push a fix to the same PR.** GitHub sends a `synchronize` event and the worker reviews the new head commit automatically.
+1. **Connect a repository.** Sign in with GitHub, [install the GitHub App](https://github.com/apps/putri-pr-reviewer/installations/new) on a test repository you own or administer, then enter `owner/repo` under **Repositories** and select **Connect**.
+2. **Check existing PRs.** Open **Pull Requests** to sync open PRs, including those created before installation. Use **Refresh & Sync** to retry and **Run Review** to request an AI review on an imported PR. Importing alone does not publish comments. The webhook indicator records receipt of a PR event, not a continuous health check.
+3. **Open a pull request.** The worker examines the diff, changed symbols and imports. It combines static checks with Gemini analysis to flag potential bugs, security risks and architectural issues.
+4. **Inspect the evidence.** Validated findings appear on the relevant lines in GitHub. Open the review in the dashboard to inspect the diff, severity and commit history.
+5. **Push a fix to the same PR.** GitHub sends a `synchronize` event and the worker reviews the new head commit automatically.
 
 For example, suppose a first review reports two valid findings. After a fix, the bot can post this follow-up on GitHub.
 
