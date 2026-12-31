@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+export const viewport = { themeColor: "#09090b" };
+
 export const metadata: Metadata = {
+  applicationName: "Putri PR Reviewer",
+  appleWebApp: { capable: true, title: "PR Reviewer" },
   title: "Autonomous PR Reviewer & Architecture Auditor",
   description: "AI-powered automated GitHub Pull Request reviewer and architecture auditor",
 };

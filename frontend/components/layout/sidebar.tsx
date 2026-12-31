@@ -1,5 +1,6 @@
 "use client";
 
+import { InstallApp } from "@/components/install-app";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,14 +28,14 @@ export function Sidebar() {
     <aside className="flex w-full shrink-0 flex-col border-b border-zinc-800 bg-zinc-950 md:w-60 md:border-b-0 md:border-r">
       <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-5">
         <Image
-          src="/logo-icon.png"
-          alt="AutoPR"
+          src="/pr-192.png"
+          alt="PR Reviewer"
           width={28}
           height={28}
           className="h-7 w-7 rounded-md border border-zinc-700/70 object-cover"
         />
         <Link href="/dashboard" className="text-sm font-semibold tracking-tight text-zinc-100">
-          AutoPR
+          PR Reviewer
         </Link>
       </div>
 
@@ -63,6 +64,7 @@ export function Sidebar() {
           );
         })}
       </nav>
+      <div className="px-4 pb-3 md:mt-auto"><InstallApp /></div>
     </aside>
   );
 }
