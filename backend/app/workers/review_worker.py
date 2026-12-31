@@ -48,7 +48,9 @@ async def _set_review_status(
 
 async def _resolve_repo_github_token(db: AsyncSession, repository: Repository) -> str:
     """Memilih token GitHub: prioritaskan GitHub App Installation Token, lalu OAuth/PAT."""
-    if repository.github_installation_id is not None and is_github_app_configured():
+    if is_github_app_configured():
+        if not repository.github_installation_id:
+            raise AppError("Install the GitHub App before reviewing.", 403)
         return await get_installation_access_token(repository.github_installation_id)
 
     stmt = (

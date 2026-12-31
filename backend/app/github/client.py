@@ -160,6 +160,19 @@ class GitHubClient:
         response = await self._request("GET", f"/repos/{owner}/{repo}")
         return response.json()
 
+    async def list_open_pulls(self, owner: str, repo: str) -> list[dict[str, Any]]:
+        results = []
+        page = 1
+        while True:
+            response = await self._request(
+                "GET", f"/repos/{owner}/{repo}/pulls",
+                params={"state": "open", "per_page": 100, "page": page},
+            )
+            results.extend(response.json())
+            if "next" not in response.links:
+                return results
+            page += 1
+
     async def get_pull_request(self, owner: str, repo: str, pull_number: int) -> dict[str, Any]:
         """Mengambil detail Pull Request dari GitHub."""
         response = await self._request("GET", f"/repos/{owner}/{repo}/pulls/{pull_number}")

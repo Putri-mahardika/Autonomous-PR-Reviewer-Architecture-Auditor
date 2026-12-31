@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ForbiddenError
 from app.core.security import encrypt_token
 from app.github.client import GitHubClient
 from app.models.user import User
@@ -14,6 +15,8 @@ async def connect_github_token(
     gh_client = GitHubClient(token=access_token)
     profile = await gh_client.get_authenticated_user()
 
+    if profile.get("id") != user.github_user_id:
+        raise ForbiddenError("Use a token belonging to your signed-in GitHub account.")
     user.github_username = str(profile["login"])
     user.avatar_url = profile.get("avatar_url")
     user.encrypted_github_token = encrypt_token(access_token)

@@ -1,7 +1,9 @@
 "use client";
 
+import { InstallGitHubApp, integrationStatus } from "@/components/github-install";
+import type { Repository } from "@/types/repository";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GitPullRequest as PRIcon, Play } from "lucide-react";
 import { Badge, ReviewStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,11 @@ import type { Review, ReviewCreateResponse, ReviewListResponse } from "@/types/r
 export default function PullRequestsPage() {
   const { repositories, loading: repoLoading } = useRepositories();
   const [selectedRepoId, setSelectedRepoId] = useState<string>("");
+  const [synced, setSynced] = useState<Repository | null>(null);
+  const selected = synced?.id === selectedRepoId ? synced : repositories.find(r => r.id === selectedRepoId);
+  const request = useRef(0);
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
   const [pullRequests, setPullRequests] = useState<PullRequest[]>([]);
   const [reviewsByPr, setReviewsByPr] = useState<Record<string, Review[]>>({});
   const [loading, setLoading] = useState(false);
@@ -23,7 +30,8 @@ export default function PullRequestsPage() {
 
   useEffect(() => {
     if (!selectedRepoId && repositories.length > 0) {
-      setSelectedRepoId(repositories[0].id);
+      const id = new URLSearchParams(window.location.search).get("repositoryId");
+      setSelectedRepoId(repositories.find(r => r.id === id)?.id ?? repositories[0].id);
     }
   }, [repositories, selectedRepoId]);
 
@@ -32,12 +40,18 @@ export default function PullRequestsPage() {
       setPullRequests([]);
       return;
     }
+    const sequence = ++request.current;
     setLoading(true);
     setError(null);
     try {
+      const result = await apiRequest<Repository>(`/repositories/${selectedRepoId}/sync`, { method: "POST" });
+      if (sequence !== request.current) return;
+      setSynced(result);
       const prRes = await apiRequest<PullRequestListResponse>(
-        `/repositories/${selectedRepoId}/pull-requests`
+        `/repositories/${selectedRepoId}/pull-requests?limit=25&offset=${offset}`
       );
+      if (sequence !== request.current) return;
+      setTotal(prRes.total);
       setPullRequests(prRes.data);
 
       // Ambil riwayat review per PR secara paralel
@@ -49,16 +63,24 @@ export default function PullRequestsPage() {
           return [pr.id, revRes.data] as const;
         })
       );
+      if (sequence !== request.current) return;
       setReviewsByPr(Object.fromEntries(entries));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load pull requests");
+      if (sequence === request.current) setError(err instanceof Error ? err.message : "Sync failed");
     } finally {
-      setLoading(false);
+      if (sequence === request.current) setLoading(false);
     }
-  }, [selectedRepoId]);
+  }, [selectedRepoId, offset]);
 
   useEffect(() => {
+    setPullRequests([]);
+    setReviewsByPr({});
     void loadPullRequests();
+    const onReturn = () => void loadPullRequests();
+    window.addEventListener("focus", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+    };
   }, [loadPullRequests]);
 
   const handleManualReview = async (prId: string) => {
@@ -89,7 +111,7 @@ export default function PullRequestsPage() {
         {repositories.length > 0 ? (
           <select
             value={selectedRepoId}
-            onChange={(e) => setSelectedRepoId(e.target.value)}
+            onChange={(e) => { setOffset(0); setSelectedRepoId(e.target.value); }}
             aria-label="Filter by repository"
             className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
           >
@@ -102,9 +124,26 @@ export default function PullRequestsPage() {
         ) : null}
       </div>
 
+      {selected && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 p-4 text-sm">
+          <div role="status" className="space-y-1 text-zinc-300">
+            <p>{loading ? "Checking GitHub access…" : error ? "Sync unavailable" : integrationStatus(selected)}</p>
+            {!loading && (!selected.github_installation_id || error) && <p><InstallGitHubApp /> · Grant access to {selected.full_name}, then return here.</p>}
+            {!loading && selected.is_active && selected.github_installation_id && !error && <p className="text-xs text-zinc-400">Open PRs synced. Choose Run Review for an existing PR. New pushes trigger automatic reviews.</p>}
+          </div>
+          <Button disabled={loading} variant="outline" onClick={loadPullRequests}>{loading ? "Syncing…" : "Refresh & Sync"}</Button>
+        </div>
+      )}
+      {total > 25 && !loading && !error && (
+        <div className="flex items-center gap-3 text-sm">
+          <Button disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous</Button>
+          {offset + 1}–{Math.min(total, offset + 25)} of {total}
+          <Button disabled={offset + 25 >= total} onClick={() => setOffset(offset + 25)}>Next</Button>
+        </div>
+      )}
       {error ? <ErrorBanner message={error} onRetry={loadPullRequests} /> : null}
 
-      {repoLoading || loading ? (
+      {error && !pullRequests.length ? null : repoLoading || loading ? (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
@@ -124,14 +163,14 @@ export default function PullRequestsPage() {
         />
       ) : pullRequests.length === 0 ? (
         <EmptyState
-          title="No Pull Requests tracked yet"
-          description="Open or synchronize a Pull Request on GitHub for this repository to start automated reviews."
+          title={selected?.github_installation_id ? "No pull requests found" : "Waiting for GitHub App access"}
+          description={selected?.github_installation_id ? "Open a pull request on GitHub to start a review." : "Select this repository during installation. Existing open PRs will appear after sync."}
         />
       ) : (
         <div className="space-y-4">
           {pullRequests.map((pr) => {
             const prReviews = reviewsByPr[pr.id] ?? [];
-            const latest = prReviews[0];
+            const latest = prReviews.find(review => review.head_sha === pr.head_sha);
 
             return (
               <Card key={pr.id}>
@@ -158,7 +197,7 @@ export default function PullRequestsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={triggeringPrId === pr.id}
+                        disabled={!selected?.github_installation_id || !selected.is_active || !!error || triggeringPrId === pr.id}
                         onClick={() => void handleManualReview(pr.id)}
                       >
                         <Play className="h-3.5 w-3.5" />

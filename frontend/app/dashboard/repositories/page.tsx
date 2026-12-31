@@ -1,5 +1,6 @@
 "use client";
 
+import { InstallGitHubApp, integrationStatus } from "@/components/github-install";
 import Link from "next/link";
 import { useState } from "react";
 import { FolderGit2, Plus, Trash2 } from "lucide-react";
@@ -57,6 +58,10 @@ export default function RepositoriesPage() {
           <CardTitle>Connect Repository</CardTitle>
         </CardHeader>
         <CardContent>
+          <div className="mb-4 space-y-1 text-sm text-zinc-300">
+            <p><InstallGitHubApp /> · Select this repository, then connect it here as an owner or admin.</p>
+            <p className="text-xs text-zinc-400">Existing open PRs are imported without posting comments. New PRs and pushes trigger reviews that may send code to the AI provider.</p>
+          </div>
           <form onSubmit={handleConnect} className="flex flex-col gap-3 sm:flex-row">
             <input
               type="text"
@@ -110,10 +115,11 @@ export default function RepositoriesPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Badge tone={repo.is_active ? "success" : "neutral"}>
-                    {repo.is_active ? "Connected" : "Inactive"}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={repo.is_active && repo.github_installation_id ? "success" : "neutral"}>
+                    {integrationStatus(repo)}
                   </Badge>
+                  <Link className="text-xs text-emerald-300" href={`/dashboard/pull-requests?repositoryId=${repo.id}`}>Sync PRs</Link>
                   <Button
                     variant="ghost"
                     size="sm"

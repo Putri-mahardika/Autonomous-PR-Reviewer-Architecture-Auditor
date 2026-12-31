@@ -147,5 +147,7 @@ async def get_repo_installation_id(
         )
 
     data = response.json()
+    if data.get("suspended_at"):
+        return None
     inst_id = data.get("id")
     return int(inst_id) if inst_id is not None else None

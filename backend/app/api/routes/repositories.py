@@ -19,6 +19,7 @@ from app.services.repository_service import (
     disconnect_repository,
     ensure_user_has_repo_access,
     list_user_repositories,
+    sync_repository,
     update_repository,
 )
 
@@ -105,3 +106,12 @@ async def get_repository_pull_requests(
         data=[PullRequestResponse.model_validate(item) for item in items],
         total=total,
     )
+
+
+@router.post("/{repository_id}/sync", response_model=RepositoryResponse)
+async def refresh_repository(
+    repository_id: UUID,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> RepositoryResponse:
+    return RepositoryResponse.model_validate(await sync_repository(db, current_user, repository_id))

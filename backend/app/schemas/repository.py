@@ -20,7 +20,6 @@ class RepositoryUpdate(BaseModel):
 
     is_active: bool | None = None
     default_branch: str | None = Field(default=None, min_length=1, max_length=255)
-    webhook_configured: bool | None = None
 
 
 class RepositoryResponse(BaseModel):
