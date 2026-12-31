@@ -13,8 +13,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Install backend dependencies
@@ -36,8 +36,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: "npm"
@@ -50,3 +50,8 @@ jobs:
         run: npm run lint
       - name: Run unit tests
         run: npm test -- --run
+      - name: Build Next.js with the production proxy
+        env:
+          NEXT_PUBLIC_API_URL: /api/v1
+          API_ORIGIN: https://api.example.com
+        run: npm run build

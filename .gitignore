@@ -20,6 +20,8 @@ htmlcov/
 
 # Node / Next.js
 node_modules/
+*.tsbuildinfo
+.vercel/
 .next/
 out/
 dist/

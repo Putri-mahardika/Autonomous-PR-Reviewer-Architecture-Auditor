@@ -7,24 +7,24 @@ from pathlib import Path
 # Pastikan package backend/app bisa di-import saat script dijalankan dari root
 ROOT_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
-sys.path.insert(0, str(ROOT_DIR / "evaluation" / "scripts"))
-
-from app.ai.review_service import AIReviewService
-from app.analyzer.ast_parser import find_touched_symbols, parse_js_ts_ast
-from app.analyzer.diff_parser import parse_unified_diff
-from app.analyzer.finding_validator import FindingValidator
-from app.analyzer.repository import (
-    ChangedFileContext,
-    RepositoryContextPackage,
-    add_line_numbers,
-)
-from app.analyzer.static_analysis import StaticAnalysisEngine
-from app.core.exceptions import AppError
-from metrics import ExpectedIssue, PredictedIssue, compute_metrics, evaluate_case
 
 
 async def run_evaluation(dataset_path: Path, *, live_llm: bool = False) -> None:
     """Menjalankan evaluasi Precision, Recall, F1, dan FPR terhadap dataset ground truth."""
+    from metrics import ExpectedIssue, PredictedIssue, compute_metrics, evaluate_case
+
+    from app.ai.review_service import AIReviewService
+    from app.analyzer.ast_parser import find_touched_symbols, parse_js_ts_ast
+    from app.analyzer.diff_parser import parse_unified_diff
+    from app.analyzer.finding_validator import FindingValidator
+    from app.analyzer.repository import (
+        ChangedFileContext,
+        RepositoryContextPackage,
+        add_line_numbers,
+    )
+    from app.analyzer.static_analysis import StaticAnalysisEngine
+    from app.core.exceptions import AppError
+
     cases = json.loads(dataset_path.read_text(encoding="utf-8"))
     static_engine = StaticAnalysisEngine()
     validator = FindingValidator()
