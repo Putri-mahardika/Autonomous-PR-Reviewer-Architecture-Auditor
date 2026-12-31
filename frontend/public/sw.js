@@ -1,3 +1,4 @@
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 // Only handle page navigations. Never cache private reviews, OAuth or API data.
 self.addEventListener("fetch", (event) => {
   const request = event.request;
