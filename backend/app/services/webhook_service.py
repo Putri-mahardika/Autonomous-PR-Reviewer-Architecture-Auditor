@@ -214,7 +214,7 @@ async def handle_github_webhook(
     await db.refresh(review)
 
     # Langkah 5: Masukkan job ke Redis/ARQ tanpa menahan respons webhook GitHub
-    if arq_pool is not None:
+    if arq_pool is not None or get_settings().QUEUE_BACKEND == "qstash":
         try:
             await enqueue_review_job(
                 arq_pool,

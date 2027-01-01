@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.database.session import engine
+from app.workers.qstash_jobs import configured
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,10 @@ async def api_health_check(request: Request) -> JSONResponse:
         "database": db_status,
         "redis": redis_status,
     }
+    if get_settings().QUEUE_BACKEND == "qstash":
+        payload["queue"] = "qstash" if configured() else "unconfigured"
+        is_healthy = is_healthy and configured()
+        payload["status"] = "ok" if is_healthy else "degraded"
     return JSONResponse(
         status_code=status.HTTP_200_OK if is_healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
         content=payload,

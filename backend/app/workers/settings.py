@@ -22,7 +22,7 @@ async def create_arq_pool() -> ArqRedis:
 
 
 async def enqueue_review_job(
-    pool: ArqRedis,
+    pool: ArqRedis | None,
     *,
     repository_id: str,
     pull_request_id: str,
@@ -35,6 +35,12 @@ async def enqueue_review_job(
     Menggunakan _job_id berbasis review_id agar retry enqueue untuk review yang sama
     tidak membuat dua job ganda di Redis.
     """
+    if get_settings().QUEUE_BACKEND == "qstash":
+        from app.workers.qstash_jobs import publish
+
+        return await publish(review_id)
+    if pool is None:
+        raise RuntimeError("Redis unavailable")
     job = await pool.enqueue_job(
         "process_review_job",
         repository_id=repository_id,

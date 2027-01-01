@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
 
     # Koneksi Redis untuk antrean job background (ARQ)
+    QUEUE_BACKEND: Literal["arq","qstash"] = "arq"
+    QSTASH_URL: str = "https://qstash.upstash.io"
+    QSTASH_CALLBACK_URL: str = ""
+    QSTASH_TOKEN: str = ""
+    QSTASH_CURRENT_SIGNING_KEY: str = ""
+    QSTASH_NEXT_SIGNING_KEY: str = ""
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # Keamanan session JWT, enkripsi token GitHub (Fernet), dan CORS dashboard
