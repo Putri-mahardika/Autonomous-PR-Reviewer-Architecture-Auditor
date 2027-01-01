@@ -34,6 +34,12 @@ class ReviewStatusResponse(BaseModel):
     error_message: str | None = None
 
 
+class PassSummary(BaseModel):
+    previous_findings: int
+    current_findings: int = 0
+    resolved_issues: int
+
+
 class ReviewResponse(BaseModel):
     """Detail lengkap satu eksekusi review berdasarkan commit SHA tertentu."""
 
@@ -43,6 +49,7 @@ class ReviewResponse(BaseModel):
     pull_request_id: UUID
     head_sha: str
     trigger_action: str
+    pass_summary: PassSummary | None = None
     status: ReviewStatus | str
     model_name: str | None = None
     started_at: datetime | None = None

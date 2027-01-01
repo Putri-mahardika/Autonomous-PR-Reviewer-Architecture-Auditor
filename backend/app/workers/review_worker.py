@@ -271,6 +271,7 @@ async def process_review_job(
                     db, gh_client, review, owner, repo_name, pr.github_pr_number
                 )
 
+            review.resolved_count = getattr(review, "resolved_count", None) or 0
             # 4. COMPLETED
             await _set_review_status(review, ReviewStatus.COMPLETED)
             await db.commit()

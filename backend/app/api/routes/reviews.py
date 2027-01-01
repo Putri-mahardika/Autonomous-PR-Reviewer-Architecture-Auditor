@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_arq_pool, get_current_user
 from app.database.session import get_db
+from app.github.pass_history import get_pass_summary
 from app.models.user import User
 from app.schemas.finding import FindingListResponse, FindingResponse
 from app.schemas.review import (
@@ -82,7 +83,9 @@ async def get_review_detail(
 ) -> ReviewResponse:
     """Melihat detail satu eksekusi review berdasarkan ID."""
     review = await ensure_user_has_review_access(db, current_user.id, review_id)
-    return ReviewResponse.model_validate(review)
+    detail = ReviewResponse.model_validate(review)
+    detail.pass_summary = await get_pass_summary(db, review)
+    return detail
 
 
 @router.get("/{review_id}/status", response_model=ReviewStatusResponse)

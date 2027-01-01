@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { ReviewPassed } from "@/components/reviews/pass-summary";
 import { FindingDiffViewer } from "@/components/reviews/finding-diff-viewer";
 import { Badge, ReviewStatusBadge, SeverityBadge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -108,15 +109,18 @@ export default function ReviewDetailPage() {
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
+      ) : error || effectiveStatus === "failed" ? null : review?.id === reviewId &&
+        review.status === "completed" && review.pass_summary && findings.length === 0 ? (
+        <ReviewPassed summary={review.pass_summary} />
       ) : findings.length === 0 ? (
         <EmptyState
           title={
-            effectiveStatus === "completed"
+            review?.status === "completed"
               ? "No issues detected"
               : "Analysis in progress"
           }
           description={
-            effectiveStatus === "completed"
+            review?.status === "completed"
               ? "All checked files passed static analysis and AI review with no validated findings."
               : `Current stage: ${effectiveStatus.toUpperCase()}. This page polls automatically.`
           }

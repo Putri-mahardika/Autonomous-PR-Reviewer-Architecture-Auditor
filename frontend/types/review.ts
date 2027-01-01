@@ -7,7 +7,14 @@ export type ReviewStatus =
   | "completed"
   | "failed";
 
+export interface PassSummary {
+  previous_findings: number;
+  current_findings: number;
+  resolved_issues: number;
+}
+
 export interface Review {
+  pass_summary?: PassSummary | null;
   id: string;
   pull_request_id: string;
   head_sha: string;
