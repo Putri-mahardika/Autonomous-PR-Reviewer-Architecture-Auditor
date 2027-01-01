@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.models.enums import ReviewStatus
 from app.models.finding import Finding
@@ -61,7 +62,7 @@ async def create_manual_review(
     await db.commit()
     await db.refresh(review)
 
-    if arq_pool is not None:
+    if arq_pool is not None or get_settings().QUEUE_BACKEND == "qstash":
         try:
             await enqueue_review_job(
                 arq_pool,
