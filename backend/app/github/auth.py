@@ -28,7 +28,7 @@ def build_oauth_authorize_url(state: str) -> str:
     return f"{GITHUB_AUTHORIZE_URL}?{urlencode(params)}"
 
 
-async def exchange_code_for_token(code: str) -> str:
+async def exchange_code_for_token(code: str) -> dict:
     """Menukar authorization code dari callback GitHub OAuth menjadi access token."""
     settings = get_settings()
     if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
@@ -55,4 +55,4 @@ async def exchange_code_for_token(code: str) -> str:
         error_desc = data.get("error_description") or data.get("error") or "OAuth exchange failed"
         raise UnauthorizedError(message=str(error_desc), error_code="github_oauth_failed")
 
-    return str(access_token)
+    return data

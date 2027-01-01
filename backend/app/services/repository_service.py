@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -8,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.exceptions import AppError, BadRequestError, ForbiddenError, NotFoundError
 from app.core.security import decrypt_token
-from app.github.app_auth import get_repo_installation_id, is_github_app_configured
+from app.github.app_auth import (
+    clear_installation_token_cache,
+    get_installation_access_token,
+    get_repo_installation_id,
+    is_github_app_configured,
+)
 from app.github.client import GitHubClient
 from app.models.enums import AccessRole
 from app.models.pull_request import PullRequest
@@ -16,6 +22,7 @@ from app.models.repository import Repository
 from app.models.repository_access import RepositoryAccess
 from app.models.user import User
 from app.schemas.repository import RepositoryCreate, RepositoryUpdate
+from app.services.auth_service import reconnect, rotate
 
 
 def _resolve_github_token_for_user(user: User) -> str:
@@ -134,9 +141,8 @@ async def import_open_pulls(db: AsyncSession, repo: Repository, client: GitHubCl
 
 async def sync_repository(db: AsyncSession, user: User, repository_id: UUID) -> Repository:
     repo = await ensure_user_has_repo_access(db, user.id, repository_id)
-    client = GitHubClient(token=_resolve_github_token_for_user(user))
     owner, name = repo.full_name.split("/", 1)
-    metadata = await client.get_repository(owner, name)
+    metadata = await user_repository(db, user, owner, name)
     require_manager(user, metadata)
     if metadata["id"] != repo.github_repo_id:
         raise ForbiddenError("Repository identity changed. Reconnect the repository.")
@@ -145,7 +151,7 @@ async def sync_repository(db: AsyncSession, user: User, repository_id: UUID) -> 
         repo.webhook_configured = False
         repo.github_installation_id = installation
     if installation:
-        await import_open_pulls(db, repo, client)
+        await sync_installed(db, repo, installation)
     await db.commit()
     await db.refresh(repo)
     return repo
@@ -158,9 +164,7 @@ async def connect_repository(
 ) -> Repository:
     """Memvalidasi akses repository lewat GitHub API lalu menyimpannya ke database."""
     owner, repo_name = payload.full_name.split("/", 1)
-    token = _resolve_github_token_for_user(user)
-    gh_client = GitHubClient(token=token)
-    repo_data = await gh_client.get_repository(owner, repo_name)
+    repo_data = await user_repository(db, user, owner, repo_name)
 
     github_repo_id = int(repo_data["id"])
     full_name = str(repo_data["full_name"])
@@ -209,7 +213,7 @@ async def connect_repository(
         )
 
     if installation_id:
-        await import_open_pulls(db, repository, gh_client)
+        await sync_installed(db, repository, installation_id)
     await db.commit()
     await db.refresh(repository)
     return repository
@@ -259,3 +263,37 @@ async def disconnect_repository(
         await db.delete(repository)
 
     await db.commit()
+
+
+async def user_repository(db: AsyncSession, user: User, owner: str, name: str) -> dict:
+    rotated = False
+    if user.github_expires_at and user.github_expires_at <= datetime.now(UTC) + timedelta(
+        minutes=2
+    ):
+        await rotate(db, user)
+        rotated = True
+    while True:
+        client = GitHubClient(token=_resolve_github_token_for_user(user))
+        try:
+            return await client.get_repository(owner, name)
+        except AppError as exc:
+            if exc.error_code != "github_unauthorized":
+                raise
+            if rotated:
+                raise reconnect() from exc
+            await rotate(db, user)
+            rotated = True
+
+
+async def sync_installed(db: AsyncSession, repo: Repository, installation: int) -> None:
+    for attempt in range(2):
+        try:
+            token = await get_installation_access_token(installation)
+            await import_open_pulls(db, repo, GitHubClient(token=token))
+            return
+        except AppError as exc:
+            if exc.status_code != 401:
+                raise
+            if attempt:
+                raise AppError("GitHub App authentication failed. Retry sync.", 502) from exc
+            clear_installation_token_cache()

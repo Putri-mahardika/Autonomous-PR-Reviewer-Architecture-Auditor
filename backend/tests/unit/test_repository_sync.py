@@ -42,10 +42,11 @@ async def test_sync_existing_connection(monkeypatch, installation):
         github_installation_id=7,
         webhook_configured=True,
     )
-    user = SimpleNamespace(id=uuid4(), github_user_id=10)
+    user = SimpleNamespace(github_expires_at=None, id=uuid4(), github_user_id=10)
     monkeypatch.setattr(service, "ensure_user_has_repo_access", AsyncMock(return_value=repo))
     monkeypatch.setattr(service, "_resolve_github_token_for_user", lambda _: "test")
     monkeypatch.setattr(service, "GitHubClient", lambda token: client)
+    monkeypatch.setattr(service, "get_installation_access_token", AsyncMock(return_value="app"))
     monkeypatch.setattr(service, "installation_for", AsyncMock(return_value=installation))
     client.get_repository.return_value = {"id": 8, "owner": {"id": 10}}
     item = {

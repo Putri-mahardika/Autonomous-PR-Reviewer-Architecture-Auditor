@@ -1,4 +1,6 @@
 "use client";
+import { ApiError } from "@/lib/api-client";
+import { startGitHubLogin } from "@/lib/auth";
 
 import { InstallGitHubApp, integrationStatus } from "@/components/github-install";
 import Link from "next/link";
@@ -22,6 +24,7 @@ export default function RepositoriesPage() {
 
   const [fullName, setFullName] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [reconnect, setReconnect] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleConnect = async (e: React.FormEvent) => {
@@ -31,10 +34,12 @@ export default function RepositoriesPage() {
     }
     setSubmitting(true);
     setFormError(null);
+    setReconnect(false);
     try {
       await connectRepository(fullName.trim());
       setFullName("");
     } catch (err) {
+      setReconnect(err instanceof ApiError && ["github_reconnect_required", "github_not_connected"].includes(err.code ?? ""));
       setFormError(
         err instanceof Error ? err.message : "Failed to connect repository"
       );
@@ -76,6 +81,10 @@ export default function RepositoriesPage() {
               <span>{submitting ? "Connecting..." : "Connect"}</span>
             </Button>
           </form>
+          {reconnect && <Button onClick={async () => {
+            try { window.location.assign(await startGitHubLogin()); }
+            catch { setFormError("Unable to start GitHub login. Try again."); }
+          }}>Reconnect GitHub</Button>}
           {formError ? (
             <p className="mt-2 text-xs text-red-400">{formError}</p>
           ) : null}
