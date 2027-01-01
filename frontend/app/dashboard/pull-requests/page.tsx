@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState, ErrorBanner, Skeleton } from "@/components/ui/state-views";
 import { useRepositories } from "@/hooks/use-repositories";
-import { apiRequest } from "@/lib/api-client";
+import { startGitHubLogin } from "@/lib/auth";
+import { ApiError, apiRequest } from "@/lib/api-client";
 import type { PullRequest, PullRequestListResponse } from "@/types/pull-request";
 import type { Review, ReviewCreateResponse, ReviewListResponse } from "@/types/review";
 
@@ -19,6 +20,8 @@ export default function PullRequestsPage() {
   const [selectedRepoId, setSelectedRepoId] = useState<string>("");
   const [synced, setSynced] = useState<Repository | null>(null);
   const selected = synced?.id === selectedRepoId ? synced : repositories.find(r => r.id === selectedRepoId);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<Error | null>(null);
   const request = useRef(0);
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
@@ -43,10 +46,9 @@ export default function PullRequestsPage() {
     const sequence = ++request.current;
     setLoading(true);
     setError(null);
-    try {
-      const result = await apiRequest<Repository>(`/repositories/${selectedRepoId}/sync`, { method: "POST" });
-      if (sequence !== request.current) return;
-      setSynced(result);
+    setSyncError(null);
+    setSyncing(true);
+    const history = async () => {
       const prRes = await apiRequest<PullRequestListResponse>(
         `/repositories/${selectedRepoId}/pull-requests?limit=25&offset=${offset}`
       );
@@ -65,10 +67,26 @@ export default function PullRequestsPage() {
       );
       if (sequence !== request.current) return;
       setReviewsByPr(Object.fromEntries(entries));
+      setLoading(false);
+    };
+    const sync = apiRequest<Repository>(`/repositories/${selectedRepoId}/sync`, { method: "POST" })
+      .catch(err => {
+        if (sequence === request.current) setSyncError(err);
+        return null;
+      });
+    try {
+      await history().catch(err => {
+        if (sequence === request.current) setError(err.message);
+      });
+      const result = await sync;
+      if (sequence !== request.current || !result) return;
+      setSynced(result);
+      setError(null);
+      await history();
     } catch (err) {
       if (sequence === request.current) setError(err instanceof Error ? err.message : "Sync failed");
     } finally {
-      if (sequence === request.current) setLoading(false);
+      if (sequence === request.current) { setLoading(false); setSyncing(false); }
     }
   }, [selectedRepoId, offset]);
 
@@ -79,6 +97,8 @@ export default function PullRequestsPage() {
     const onReturn = () => void loadPullRequests();
     window.addEventListener("focus", onReturn);
     return () => {
+      // Invalidate in-flight responses when the repository changes.
+      request.current += 1;
       window.removeEventListener("focus", onReturn);
     };
   }, [loadPullRequests]);
@@ -127,11 +147,18 @@ export default function PullRequestsPage() {
       {selected && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 p-4 text-sm">
           <div role="status" className="space-y-1 text-zinc-300">
-            <p>{loading ? "Checking GitHub access…" : error ? "Sync unavailable" : integrationStatus(selected)}</p>
-            {!loading && (!selected.github_installation_id || error) && <p><InstallGitHubApp /> · Grant access to {selected.full_name}, then return here.</p>}
-            {!loading && selected.is_active && selected.github_installation_id && !error && <p className="text-xs text-zinc-400">Open PRs synced. Choose Run Review for an existing PR. New pushes trigger automatic reviews.</p>}
+            <p>{syncing ? "Checking GitHub access…" : syncError ? "Sync unavailable" : integrationStatus(selected)}</p>
+            {!syncing && !syncError && !selected.github_installation_id && <p><InstallGitHubApp /> · Grant access to {selected.full_name}, then return here.</p>}
+            {!syncing && selected.is_active && selected.github_installation_id && !syncError && <p className="text-xs text-zinc-400">Open PRs synced. Choose Run Review for an existing PR. New pushes trigger automatic reviews.</p>}
+            {syncError && <p>{syncError.message} Saved reviews may be out of date.</p>}
+            {syncError instanceof ApiError && ["github_reconnect_required", "github_unauthorized", "github_not_connected"].includes(syncError.code ?? "") && (
+              <Button onClick={async () => {
+                try { window.location.assign(await startGitHubLogin()); }
+                catch { setError("Unable to start GitHub login. Try again."); }
+              }}>Reconnect GitHub</Button>
+            )}
           </div>
-          <Button disabled={loading} variant="outline" onClick={loadPullRequests}>{loading ? "Syncing…" : "Refresh & Sync"}</Button>
+          <Button disabled={syncing} variant="outline" onClick={loadPullRequests}>{syncing ? "Syncing…" : "Refresh & Sync"}</Button>
         </div>
       )}
       {total > 25 && !loading && !error && (
@@ -143,7 +170,7 @@ export default function PullRequestsPage() {
       )}
       {error ? <ErrorBanner message={error} onRetry={loadPullRequests} /> : null}
 
-      {error && !pullRequests.length ? null : repoLoading || loading ? (
+      {error && !pullRequests.length ? null : repoLoading || (loading && !pullRequests.length) ? (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
