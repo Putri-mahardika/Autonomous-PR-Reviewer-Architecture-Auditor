@@ -103,6 +103,32 @@ export default function PullRequestsPage() {
     };
   }, [loadPullRequests]);
 
+  // Read webhook updates without polling GitHub or triggering reviews.
+  useEffect(() => {
+    if (!selectedRepoId || syncing || loading || !pullRequests.length) return;
+    let active = true;
+    const sequence = request.current;
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const page = await apiRequest<PullRequestListResponse>(
+          `/repositories/${selectedRepoId}/pull-requests?limit=25&offset=${offset}`
+        );
+        if (!active || sequence !== request.current) return;
+        const states = new Map(page.data.map(pr => [pr.id, pr.state]));
+        setPullRequests(previous => previous.map(pr =>
+          states.has(pr.id) ? { ...pr, state: states.get(pr.id)! } : pr
+        ));
+      } catch {
+        // Keep saved history visible during transient outages.
+      }
+    }, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [selectedRepoId, offset, syncing, loading, pullRequests.length]);
+
   const handleManualReview = async (prId: string) => {
     setTriggeringPrId(prId);
     try {
@@ -149,7 +175,7 @@ export default function PullRequestsPage() {
           <div role="status" className="space-y-1 text-zinc-300">
             <p>{syncing ? "Checking GitHub access…" : syncError ? "Sync unavailable" : integrationStatus(selected)}</p>
             {!syncing && !syncError && !selected.github_installation_id && <p><InstallGitHubApp /> · Grant access to {selected.full_name}, then return here.</p>}
-            {!syncing && selected.is_active && selected.github_installation_id && !syncError && <p className="text-xs text-zinc-400">Open PRs synced. Choose Run Review for an existing PR. New pushes trigger automatic reviews.</p>}
+            {!syncing && selected.is_active && selected.github_installation_id && !syncError && <p className="text-xs text-zinc-400">PR statuses synced. Choose Run Review for an existing PR. New pushes trigger automatic reviews.</p>}
             {syncError && <p>{syncError.message} Saved reviews may be out of date.</p>}
             {syncError instanceof ApiError && ["github_reconnect_required", "github_unauthorized", "github_not_connected"].includes(syncError.code ?? "") && (
               <Button onClick={async () => {
@@ -217,7 +243,7 @@ export default function PullRequestsPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <Badge tone={pr.state === "open" ? "success" : "neutral"}>
+                      <Badge tone={pr.state === "open" ? "success" : pr.state === "merged" ? "info" : "danger"}>
                         {pr.state.toUpperCase()}
                       </Badge>
                       {latest ? <ReviewStatusBadge status={latest.status} /> : null}

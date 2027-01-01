@@ -54,3 +54,11 @@ def is_supported_pull_request_event(
     if not event_type or not action:
         return False
     return event_type == "pull_request" and action in supported_actions
+
+
+def pull_state(pull: dict, action: str = "") -> str:
+    if pull.get("merged") or pull.get("merged_at"):
+        return "merged"
+    if action == "reopened":
+        return "open"
+    return "closed" if action == "closed" or pull.get("state") == "closed" else "open"

@@ -16,6 +16,7 @@ from app.github.app_auth import (
     is_github_app_configured,
 )
 from app.github.client import GitHubClient
+from app.github.webhook import pull_state
 from app.models.enums import AccessRole
 from app.models.pull_request import PullRequest
 from app.models.repository import Repository
@@ -105,6 +106,15 @@ async def import_open_pulls(db: AsyncSession, repo: Repository, client: GitHubCl
     # Preserve newer webhook writes if a push arrives during pagination.
     started = await db.scalar(select(func.clock_timestamp()))
     pulls = await client.list_open_pulls(owner, name)
+    # Missing from the open list does not distinguish closed from merged.
+    tracked = await db.scalars(
+        select(PullRequest.github_pr_number).where(
+            PullRequest.repository_id == repo.id, PullRequest.state == "open"
+        )
+    )
+    missing = set(tracked) - {item["number"] for item in pulls}
+    for number in sorted(missing):
+        pulls.append(await client.get_pull_request(owner, name, number))
     # Serialize writes with webhook processing after fetching remote pages.
     await db.scalar(select(Repository.id).where(Repository.id == repo.id).with_for_update())
     rows = [
@@ -116,7 +126,7 @@ async def import_open_pulls(db: AsyncSession, repo: Repository, client: GitHubCl
             base_branch=pr["base"]["ref"],
             head_branch=pr["head"]["ref"],
             head_sha=pr["head"]["sha"],
-            state="open",
+            state=pull_state(pr),
         )
         for pr in {item["number"]: item for item in pulls}.values()
     ]
