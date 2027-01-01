@@ -42,6 +42,7 @@ async def test_pass_transition(head, count):
         client.publish_pass_once.assert_not_called()
         return
     assert result
+    assert review.resolved_count == count
     body = client.publish_pass_once.call_args.args[-1]
     for part in (
         "AI Review Passed",
@@ -94,3 +95,41 @@ async def test_stale_or_uncertain_delivery(head):
     else:
         assert not await client.publish_pass_once("a", "b", 9, SHA, "ok")
         assert not calls
+
+
+async def test_dashboard_pass_requires_completed_publication():
+    from app.github.pass_history import get_pass_summary
+
+    db = AsyncMock()
+    review = Review(status="completed", resolved_count=2)
+    summary = await get_pass_summary(db, review)
+    assert summary.model_dump() == {
+        "previous_findings": 2,
+        "current_findings": 0,
+        "resolved_issues": 2,
+    }
+    review.status = "failed"
+    assert await get_pass_summary(db, review) is None
+    review.status = "completed"
+    review.resolved_count = 0
+    assert await get_pass_summary(db, review) is None
+    db.execute.assert_not_called()
+
+
+async def test_dashboard_legacy_pass_matches_bot_commit_and_run():
+    from app.github.pass_history import matching_count
+
+    now = datetime.now(UTC)
+    review = Review(head_sha=SHA, started_at=now, completed_at=now)
+    item = {
+        "user": {"login": "demo[bot]", "type": "Bot"},
+        "commit_id": SHA,
+        "submitted_at": now.isoformat(),
+        "body": "- Previous findings: 1\n- Current findings: 0\n- Resolved issues: 1\n"
+        f"<!-- pr-reviewer:passed:{SHA} -->",
+    }
+    assert matching_count(item, review, "demo") == 1
+    assert matching_count(item, review, "another") is None
+    assert matching_count(dict(item, commit_id="old"), review, "demo") is None
+    assert matching_count(dict(item, submitted_at="2020-01-01T00:00:00Z"), review, "demo") is None
+    assert matching_count(dict(item, body="No findings"), review, "demo") is None

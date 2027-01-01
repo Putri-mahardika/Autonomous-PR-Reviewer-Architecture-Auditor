@@ -62,4 +62,7 @@ async def publish_pass_if_resolved(
         f"- Resolved issues: {count}\n\n"
         f"Reviewed commit `{review.head_sha[:7]}`."
     )
-    return await client.publish_pass_once(owner, repo, number, review.head_sha, body)
+    published = await client.publish_pass_once(owner, repo, number, review.head_sha, body)
+    if published:
+        review.resolved_count = count
+    return published
