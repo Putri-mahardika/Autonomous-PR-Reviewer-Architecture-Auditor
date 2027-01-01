@@ -34,6 +34,7 @@ def test_public_read_access_does_not_grant_management():
 @pytest.mark.parametrize("installation", [None, 25])
 async def test_sync_existing_connection(monkeypatch, installation):
     db, client = AsyncMock(), AsyncMock()
+    db.scalars.return_value = [5]
     db.scalar.return_value = datetime.now(UTC)
     repo = SimpleNamespace(
         id=uuid4(),
@@ -71,3 +72,57 @@ async def test_sync_existing_connection(monkeypatch, installation):
     client.get_repository.return_value["id"] = 99
     with pytest.raises(ForbiddenError):
         await service.sync_repository(db, user, repo.id)
+
+
+@pytest.mark.parametrize("merged,expected", [(True, "merged"), (False, "closed")])
+async def test_reconcile_missing_open_pull(merged, expected):
+    db, client = AsyncMock(), AsyncMock()
+    db.scalars.return_value = [1]
+    client.list_open_pulls.return_value = []
+    client.get_pull_request.return_value = dict(
+        number=1,
+        title="Quiz",
+        state="closed",
+        merged=merged,
+        base=dict(ref="main"),
+        head=dict(ref="test", sha="abc"),
+    )
+    repo = SimpleNamespace(id=uuid4(), full_name="me/quiz")
+    await service.import_open_pulls(db, repo, client)
+    client.get_pull_request.assert_awaited_once_with("me", "quiz", 1)
+    sql = db.execute.await_args.args[0].compile(dialect=dialect())
+    assert sql.params["state_m0"] == expected
+
+
+@pytest.mark.parametrize(
+    "action,merged,expected",
+    [("closed", True, "merged"), ("closed", False, "closed"), ("reopened", False, "open")],
+)
+async def test_state_webhook_without_review(action, merged, expected):
+    from unittest.mock import Mock
+
+    from app.services.webhook_service import handle_github_webhook
+
+    repo = SimpleNamespace(id=uuid4(), is_active=True, default_branch="main")
+    pr = SimpleNamespace(id=uuid4())
+    db = AsyncMock()
+    db.add = Mock()
+    results = [Mock(), Mock()]
+    results[0].scalar_one_or_none.return_value = repo
+    results[1].scalar_one_or_none.return_value = pr
+    db.execute.side_effect = results
+    result = await handle_github_webhook(
+        db,
+        delivery_id="test",
+        event_type="pull_request",
+        payload=dict(
+            action=action,
+            number=1,
+            repository=dict(id=1),
+            pull_request=dict(merged=merged, head=dict(sha="abc")),
+        ),
+        arq_pool=None,
+    )
+    assert result.status == "processed"
+    assert pr.state == expected
+    db.add.assert_called_once()

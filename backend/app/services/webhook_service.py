@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError
-from app.github.webhook import is_supported_pull_request_event
-from app.models.enums import PullRequestState, ReviewStatus, WebhookProcessingStatus
+from app.github.webhook import is_supported_pull_request_event, pull_state
+from app.models.enums import ReviewStatus, WebhookProcessingStatus
 from app.models.pull_request import PullRequest
 from app.models.repository import Repository
 from app.models.review import Review
@@ -51,7 +51,7 @@ async def handle_github_webhook(
     """Memproses event webhook GitHub dengan idempotency atomik & commit SHA binding.
 
     Alur sesuai Blueprint Section 5.7 (diagram halaman 71):
-    1. Abaikan event/action selain pull_request (opened / synchronize).
+    1. Abaikan event/action selain pull_request (opened / synchronize / closed / reopened).
     2. Catat delivery_id secara atomik (constraint UNIQUE mencegah proses ganda saat retry).
     3. Validasi repository terhubung dan aktif.
     4. Simpan/perbarui PullRequest & buat Review yang terikat pada head_sha event.
@@ -94,7 +94,7 @@ async def handle_github_webhook(
     if not is_supported_pull_request_event(
         event_type,
         action,
-        settings.WEBHOOK_SUPPORTED_ACTIONS,
+        [*settings.WEBHOOK_SUPPORTED_ACTIONS, "closed", "reopened"],
     ):
         logger.info("Ignoring unsupported webhook event=%s action=%s", event_type, action)
         return WebhookAckResponse(
@@ -167,7 +167,7 @@ async def handle_github_webhook(
     pr = pr_result.scalar_one_or_none()
     pr_title = str(pr_payload.get("title") or f"Pull Request #{pr_number}")
     pr_author = str((pr_payload.get("user") or {}).get("login") or "unknown")
-    pr_state = str(pr_payload.get("state") or PullRequestState.OPEN.value)
+    pr_state = pull_state(pr_payload, action)
     base_branch = str(base_payload.get("ref") or repository.default_branch)
     head_branch = str(head_payload.get("ref") or "unknown")
 
@@ -193,6 +193,15 @@ async def handle_github_webhook(
         pr.head_sha = str(head_sha)
 
     webhook_event.pull_request_id = pr.id
+
+    if action in ("closed", "reopened") or pr_state != "open":
+        webhook_event.processing_status = WebhookProcessingStatus.PROCESSED.value
+        await db.commit()
+        return WebhookAckResponse(
+            status=webhook_event.processing_status,
+            delivery_id=delivery_id,
+            message=f"Pull request state updated to {pr_state}",
+        )
 
     review = Review(
         pull_request_id=pr.id,
